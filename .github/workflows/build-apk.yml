@@ -15,18 +15,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
 
-      - name: Download Tamil + English OCR data into the APK
+      - name: Download Tamil + English Tesseract data (fallback reader)
         run: |
           mkdir -p app/src/main/assets/tessdata
           cd app/src/main/assets/tessdata
           [ -s eng.traineddata ] || curl -fsSL -o eng.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
           [ -s tam.traineddata ] || curl -fsSL -o tam.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/tam.traineddata
+
+      - name: Download PaddleOCR models (PP-OCRv5 detection, English, Tamil)
+        run: |
+          pip install --quiet huggingface_hub pyyaml
+          python tools/fetch_paddle_models.py
+
+      - name: Test PaddleOCR on a sample card
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -qq fonts-lohit-taml fonts-dejavu-core > /dev/null || true
+          curl -fsSL -o /tmp/ort.jar https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.20.0/onnxruntime-1.20.0.jar
+          mkdir -p /tmp/smoke
+          javac -encoding UTF-8 -cp /tmp/ort.jar -d /tmp/smoke \
+            app/src/main/java/com/ananda/idcamera/PaddlePost.java \
+            app/src/main/java/com/ananda/idcamera/PaddleCore.java tools/PaddleSmoke.java
+          java -Djava.awt.headless=true -cp /tmp/ort.jar:/tmp/smoke com.ananda.idcamera.PaddleSmoke
 
       - name: Build
         run: gradle assembleDebug --stacktrace
